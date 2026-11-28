@@ -1,0 +1,41 @@
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 编译（主程序 + 安装包）
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
+
+      - name: 编译测试版并输出环境矩阵
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Test
+          .\build\WinTool_test.exe --compat
+
+      - name: 运行时状态自检
+        shell: powershell
+        run: .\build\WinTool_test.exe --check
+
+      # 回归脚本包含离屏渲染，CI 无桌面会话时可能失败，因此不阻塞构建
+      - name: 回归测试（非阻塞）
+        continue-on-error: true
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\build\run_tests.ps1
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: aegis-binaries
+          path: |
+            系统小工具.exe
+            AegisSetup.exe
+          if-no-files-found: warn

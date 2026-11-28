@@ -1,0 +1,15 @@
+﻿# Aegis System Suite v2.0 校验和（2026-11-19 05:09)
+# 校验：Get-FileHash <文件> -Algorithm SHA256
+# 验证签名：Get-AuthenticodeSignature <文件>  （需先信任证书，见 README）
+
+## 系统小工具.exe
+SHA256 : 985DE8ED54A30293145A918DA09895D7901AAB5780123D730A6D3F46C22E7B67
+大小   : 720456 字节
+签名者 : CN=Aegis System Suite (Self-Signed), O=Aegis
+签名状态: UnknownError（信任证书后为 Valid）
+
+## AegisSetup.exe
+SHA256 : A6837C562F7E2BB63B3E940034E30827ED55E18F84ECA82FF52BDD8287CAFDB2
+大小   : 781384 字节
+签名者 : CN=Aegis System Suite (Self-Signed), O=Aegis
+签名状态: UnknownError（信任证书后为 Valid）

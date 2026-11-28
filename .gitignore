@@ -1,0 +1,35 @@
+# 构建产物
+build/*
+!build/run_tests.ps1
+*.exe
+!M_app/README.md
+
+# 可选第三方组件（自行放置，不随仓库分发）
+M_app/RogueCleaner*.exe
+M_app/流氓软件克星数据/
+
+# 证书私钥 / 签名材料（公钥证书 .cer 需要入库，私钥绝不入库）
+*.pfx
+*.p12
+*.snk
+*.key
+*.pvk
+
+# 校验和随版本变化，保留在发布附件里；如要入库可删掉这行
+# 校验和.txt
+
+# 临时 / 缓存
+*.user
+*.suo
+*.log
+*.tmp
+.vs/
+.idea/
+__pycache__/
+*.pyc
+Thumbs.db
+desktop.ini
+
+# 本地测试输出
+*.png.tmp
+preview*.png
