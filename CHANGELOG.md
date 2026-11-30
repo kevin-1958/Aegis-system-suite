@@ -32,7 +32,7 @@
 ### 蓝屏
 - 转储类型检测与一键切换（小 / 完整）
 - Minidump / MEMORY.dmp 定位
-- WinDbg 检测、安装（winget）、状态显示
+- WinDbg 检测与安装向导：商店页 / 官方 msix / 刷新三选一（不再用管理员身份跑 winget），检测同时走 Get-AppxPackage 与 Windows Kits 路径，安装状态与版本号常显
 
 ### 工程
 - 零 NuGet、零第三方 DLL，`csc.exe` 单命令编译

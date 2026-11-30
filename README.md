@@ -60,7 +60,8 @@
 - 转储状态：类型（小 / 完整 / 内核 / 自动）、Minidump 路径、MEMORY.dmp 是否存在、文件数量
 - 一键切换 `小转储（256KB）` 或 `完整转储`，写入 `CrashControl` 并回读校验
 - `Minidump` / `MEMORY` 按钮直接定位文件或目录
-- `WinDbg`：未安装时通过 `winget install Microsoft.WinDbg` 安装，已安装则直接打开；按钮下方常显安装状态与版本号
+- `WinDbg`：已安装则直接打开；未安装会弹出安装向导（Microsoft Store 产品页 / 官方 `.msix` 下载页 / 我已装好刷新），按钮下方常显安装状态与版本号
+  > 商店版 WinDbg 是 MSIX 包，**以管理员身份运行 `winget install` 经常装不上**（包无法注册到当前用户），所以改成「商店页 + 官方 msix」两条路，装完点一次刷新即可；检测同时走 `Get-AppxPackage` 与 `Windows Kits` 文件路径，避免 WindowsApps 目录 ACL 限制导致误判为未安装。
 
 ### 右栏 · 快捷入口（14 项 + 可收起）
 

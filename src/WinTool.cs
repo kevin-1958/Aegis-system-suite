@@ -43,6 +43,7 @@ namespace WinTool
             if (args.Length >= 2 && args[0] == "--preview-pause") return SelfTest.PreviewPause(args[1]);
             if (args.Length >= 1 && args[0] == "--rogue-test") { Console.WriteLine(Sys.RogueCleanerPath ?? "null"); return 0; }
             if (args.Length >= 2 && args[0] == "--preview-power") return SelfTest.PreviewPower(args[1]);
+            if (args.Length >= 2 && args[0] == "--preview-windbg") return SelfTest.PreviewWindbg(args[1]);
             if (args.Length >= 2 && args[0] == "--preview-accounts") return SelfTest.PreviewAccounts(args[1]);
             if (args.Length >= 2 && args[0] == "--preview-apps") return SelfTest.PreviewApps(args[1], args.Length >= 3 ? args[2] : "en");
             if (args.Length >= 1 && args[0] == "--check-links")
@@ -129,6 +130,20 @@ namespace WinTool
             A("小转储", "Small dump");
             A("完整转储", "Full dump");
             A("安装 WinDbg", "Install WinDbg");
+            A("已打开 Microsoft Store 的 WinDbg 页面，点「获取」即可安装",
+              "Opened the WinDbg page in Microsoft Store; click Get to install");
+            A("已在浏览器打开 WinDbg 的商店页面", "Opened the WinDbg store page in your browser");
+            A("打不开 Microsoft Store，可以改用官方下载页", "Microsoft Store did not open; try the official download page");
+            A("已打开 WinDbg 官方下载页（.msix 安装包）", "Opened the official WinDbg download page (.msix)");
+            A("无法打开浏览器", "Cannot open the browser");
+            A("安装 WinDbg", "Install WinDbg");
+            A("WinDbg 是商店应用（MSIX），以管理员身份跑 winget 常会失败，这里给两条更稳的路：",
+              "WinDbg is a Store app (MSIX); winget usually fails when run elevated, so here are two safer paths:");
+            A("打开 Microsoft Store", "Open Microsoft Store");
+            A("官方下载页（.msix）", "Official download (.msix)");
+            A("我已装好，刷新", "I installed it — refresh");
+            A("还没装", "Still not detected");
+            A("已检测到 WinDbg", "WinDbg detected");
             A("WinDbg 已装", "WinDbg ready");
 
             // 入口 tooltip
@@ -148,7 +163,7 @@ namespace WinTool
             A("打开文件资源管理器 → 此电脑", "Open File Explorer → This PC");
             A("打开小内存转储所在目录（不存在会自动创建）", "Open the Minidump folder (created if missing)");
             A("定位 C:\\Windows\\MEMORY.dmp：存在则选中，不存在则打开所在目录", "Locate C:\\Windows\\MEMORY.dmp, or open its folder");
-            A("未安装时运行 winget install Microsoft.WinDbg；已安装则打开 WinDbg", "Runs winget install Microsoft.WinDbg if missing, else opens WinDbg");
+            A("未安装时打开安装向导；已安装则直接启动 WinDbg", "Runs winget install Microsoft.WinDbg if missing, else opens WinDbg");
             A("设为「小内存转储（256KB）」——日常排查蓝屏推荐", "Set Small memory dump (256KB) — recommended for BSOD checks");
             A("设为「完整内存转储」——需要完整内存镜像时用，文件很大", "Set Complete memory dump — large file, for full memory images");
             A("资源管理器显示 / 隐藏文件扩展名（写 HKCU 注册表并通知资源管理器刷新）", "Show / hide file extensions (HKCU + explorer refresh)");
@@ -2051,9 +2066,51 @@ namespace WinTool
         }
 
         // ---- 10. WinDbg ----
+        // 商店版是 MSIX（包名 Microsoft.WinDbg），安装目录在 WindowsApps 下且受 ACL 限制，
+        // 只看文件很容易误判成「未安装」，所以用 Get-AppxPackage 查包 + 文件系统双通道。
+        private static string _appxCache = null;
+        private static string _appxVersion = "";
+
+        public static void ResetWinDbgCache()
+        {
+            _appxCache = null;
+            _appxVersion = "";
+        }
+
+        private static void QueryAppxWinDbg()
+        {
+            if (_appxCache != null) return;
+            _appxCache = "";
+            try
+            {
+                int ec;
+                string script = "[Console]::OutputEncoding=[Text.Encoding]::UTF8;" +
+                                "$p=Get-AppxPackage -Name Microsoft.WinDbg -ErrorAction SilentlyContinue|Select-Object -First 1;" +
+                                "if($p){'APX='+$p.Version+'|'+$p.InstallLocation}else{'APX=none'}";
+                string outp = Cmd.Run(Cmd.PowerShell,
+                    "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"" + script + "\"", 20000, out ec);
+                foreach (string raw in outp.Split('\n'))
+                {
+                    string t = raw.Trim();
+                    if (!t.StartsWith("APX=")) continue;
+                    string body = t.Substring(4).Trim();
+                    if (body == "none" || body.Length == 0) return;
+                    string[] parts = body.Split('|');
+                    _appxVersion = parts[0].Trim();
+                    if (parts.Length > 1) _appxCache = parts[1].Trim().TrimEnd('\\');
+                }
+            }
+            catch { }
+        }
+
         public static bool WinDbgInstalled
         {
-            get { return !string.IsNullOrEmpty(FindWinDbg()) || WinDbgPackageRoot() != null; }
+            get
+            {
+                if (!string.IsNullOrEmpty(FindWinDbg())) return true;
+                QueryAppxWinDbg();
+                return !string.IsNullOrEmpty(_appxCache);
+            }
         }
 
         public static string WinDbgVersion
@@ -2071,7 +2128,8 @@ namespace WinTool
                     }
                     catch { }
                 }
-                return "";
+                QueryAppxWinDbg();
+                return _appxVersion;
             }
         }
 
@@ -2143,17 +2201,22 @@ namespace WinTool
             return OpResult.Fail(L.T("没找到 WinDbg 可执行文件，请从开始菜单打开"));
         }
 
-        public static OpResult InstallWinDbg()
+        // 商店版 WinDbg 是 MSIX；用管理员身份跑 winget 装商店应用经常失败（包无法注册到当前用户），
+        // 因此改成「打开 Microsoft Store 产品页」+「官方 MSIX 下载页」两条路，装完点刷新即可。
+        public static OpResult OpenWinDbgStore()
         {
-            int ec;
-            Cmd.Run(Cmd.SystemTool("cmd.exe"), "/c where winget >nul 2>nul", 8000, out ec);
-            if (ec != 0)
-                return OpResult.Fail(L.T("系统里没有 winget（应用安装程序），请先从 Microsoft Store 安装"));
+            if (TryUri("ms-windows-store://pdp/?ProductId=9PGJGD53TN86"))
+                return OpResult.Success(L.T("已打开 Microsoft Store 的 WinDbg 页面，点「获取」即可安装"));
+            if (TryUri("https://apps.microsoft.com/detail/9PGJGD53TN86"))
+                return OpResult.Success(L.T("已在浏览器打开 WinDbg 的商店页面"));
+            return OpResult.Fail(L.T("打不开 Microsoft Store，可以改用官方下载页"));
+        }
 
-            string args = "/k winget install Microsoft.WinDbg --accept-source-agreements --accept-package-agreements";
-            if (StartDetached(Cmd.SystemTool("cmd.exe"), args, true))
-                return OpResult.Success(L.T("已在控制台运行 winget install Microsoft.WinDbg，等它装完即可"));
-            return OpResult.Fail(L.T("无法启动 winget，请确认系统里有“应用安装程序”"));
+        public static OpResult OpenWinDbgDownload()
+        {
+            if (TryUri("https://aka.ms/windbg/download"))
+                return OpResult.Success(L.T("已打开 WinDbg 官方下载页（.msix 安装包）"));
+            return OpResult.Fail(L.T("无法打开浏览器"));
         }
 
         // ---- 本机配置（主板 / CPU / 内存 / 硬盘） ----
@@ -4372,7 +4435,20 @@ namespace WinTool
             OpResult r;
             try
             {
-                r = Sys.WinDbgInstalled ? Sys.OpenWinDbg() : Sys.InstallWinDbg();
+                if (Sys.WinDbgInstalled)
+                {
+                    r = Sys.OpenWinDbg();
+                }
+                else
+                {
+                    using (WinDbgInstallForm f = new WinDbgInstallForm())
+                    {
+                        f.ShowDialog(this);
+                    }
+                    Sys.ResetWinDbgCache();
+                    RefreshState();
+                    return;
+                }
             }
             catch (Exception ex)
             {
@@ -4600,6 +4676,113 @@ namespace WinTool
     }
 
     // ---------------------------------------------------------------- 自检
+    // ---------------------------------------------------------------- WinDbg 安装向导
+    internal sealed class WinDbgInstallForm : Form
+    {
+        private Label _status;
+
+        private static Font AppFont(float size, FontStyle style)
+        {
+            string[] names = new string[] { "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI" };
+            foreach (string n in names)
+            {
+                Font f = new Font(n, size, style);
+                if (string.Equals(f.Name, n, StringComparison.OrdinalIgnoreCase)) return f;
+                f.Dispose();
+            }
+            return new Font(FontFamily.GenericSansSerif, size, style);
+        }
+
+        public WinDbgInstallForm()
+        {
+            Text = L.T("安装 WinDbg");
+            ClientSize = new Size(540, 306);
+            StartPosition = FormStartPosition.CenterParent;
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            MinimizeBox = false;
+            BackColor = Color.White;
+            Font = AppFont(9f, FontStyle.Regular);
+
+            Label title = new Label();
+            title.Text = L.T("安装 WinDbg");
+            title.Font = AppFont(13f, FontStyle.Bold);
+            title.ForeColor = Color.FromArgb(26, 26, 26);
+            title.AutoSize = true;
+            title.Location = new Point(20, 16);
+            Controls.Add(title);
+
+            Label desc = new Label();
+            desc.Text = L.T("WinDbg 是商店应用（MSIX），以管理员身份跑 winget 常会失败，这里给两条更稳的路：");
+            desc.Font = AppFont(8.5f, FontStyle.Regular);
+            desc.ForeColor = Color.FromArgb(110, 110, 110);
+            desc.Location = new Point(22, 52);
+            desc.Size = new Size(496, 42);
+            Controls.Add(desc);
+
+            Button store = new Button();
+            store.Text = L.T("打开 Microsoft Store");
+            store.Location = new Point(22, 108);
+            store.Size = new Size(240, 38);
+            store.Click += delegate
+            {
+                OpResult r = Sys.OpenWinDbgStore();
+                _status.Text = r.Message;
+            };
+            Controls.Add(store);
+
+            Button download = new Button();
+            download.Text = L.T("官方下载页（.msix）");
+            download.Location = new Point(278, 108);
+            download.Size = new Size(240, 38);
+            download.Click += delegate
+            {
+                OpResult r = Sys.OpenWinDbgDownload();
+                _status.Text = r.Message;
+            };
+            Controls.Add(download);
+
+            Button refresh = new Button();
+            refresh.Text = L.T("我已装好，刷新");
+            refresh.Location = new Point(22, 160);
+            refresh.Size = new Size(240, 38);
+            refresh.Click += delegate
+            {
+                Sys.ResetWinDbgCache();
+                if (Sys.WinDbgInstalled)
+                {
+                    MessageBox.Show(this, L.T("已检测到 WinDbg"), L.T("安装 WinDbg"),
+                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    DialogResult = DialogResult.OK;
+                    Close();
+                }
+                else
+                {
+                    _status.Text = L.T("还没装");
+                }
+            };
+            Controls.Add(refresh);
+
+            Button close = new Button();
+            close.Text = L.T("关闭");
+            close.Location = new Point(278, 160);
+            close.Size = new Size(240, 38);
+            close.Click += delegate { Close(); };
+            Controls.Add(close);
+
+            _status = new Label();
+            _status.Font = AppFont(8f, FontStyle.Regular);
+            _status.ForeColor = Color.FromArgb(110, 110, 110);
+            _status.Location = new Point(22, 214);
+            _status.Size = new Size(496, 40);
+            _status.Text = L.T("装完后回到本窗口点「我已装好，刷新」，右下角状态会自动更新。");
+            Controls.Add(_status);
+
+            AcceptButton = close;
+            CancelButton = close;
+        }
+    }
+
     internal static class SelfTest
     {
         // 卸载：删快捷方式、卸载注册表项、Defender 排除项，最后自删目录
@@ -4961,6 +5144,34 @@ namespace WinTool
 
         public static bool SwitchAfter;
         public static bool CollapseAfter;
+
+        public static int PreviewWindbg(string path)
+        {
+            try
+            {
+                WinDbgInstallForm f = new WinDbgInstallForm();
+                f.StartPosition = FormStartPosition.Manual;
+                f.Location = new Point(-5000, -5000);
+                f.ShowInTaskbar = false;
+                f.Show();
+                Application.DoEvents();
+                System.Threading.Thread.Sleep(600);
+                Application.DoEvents();
+                using (Bitmap bmp = new Bitmap(f.Width, f.Height))
+                {
+                    f.DrawToBitmap(bmp, new Rectangle(0, 0, f.Width, f.Height));
+                    bmp.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+                }
+                f.Close();
+                Console.WriteLine("preview written: " + path);
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("preview failed: " + ex.Message);
+                return 1;
+            }
+        }
 
         public static int PreviewPower(string path)
         {
