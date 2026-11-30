@@ -127,6 +127,10 @@
 | --- | --- |
 | ![安装程序](docs/screenshots/安装界面.png) | ![暂停时长](docs/screenshots/暂停时长.png) |
 
+| WinDbg 安装向导 |
+| --- |
+| ![WinDbg 安装向导](docs/screenshots/WinDbg安装.png) |
+
 ---
 
 ## 快速开始
